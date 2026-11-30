@@ -383,3 +383,15 @@ dialog .caption {
 .gyro .slab { transition-duration: .25s; }                               /* and tracks it closely */
 .theme:hover, .theme:focus-visible { color: var(--ink); border-color: var(--ink); outline: none; }
 body { transition: background-color .4s, color .4s; }
+
+/* ---- Phone pager (the script adds .pager to <html> on small touch screens) ----
+   The page itself never scrolls; .track is slid up and down with a transform. */
+.track { position: relative; }
+html.pager { scroll-snap-type: none; overflow: hidden; height: 100%; overscroll-behavior: none; }
+html.pager body { position: fixed; inset: 0; overflow: hidden; overscroll-behavior: none; touch-action: none; }
+html.pager .track {
+  touch-action: pinch-zoom;
+  will-change: transform;
+  transition: transform .55s cubic-bezier(.22,.8,.24,1);
+}
+@media (prefers-reduced-motion: reduce) { html.pager .track { transition-duration: .01s; } }

@@ -184,6 +184,7 @@ page = f"""<!doctype html>
 </script>
 </head>
 <body>
+  <div class="track">
   <button class="theme" type="button" aria-label="Switch between light and dark mode"></button>
   <button class="motion" type="button" aria-pressed="false" aria-label="Tilt the covers by tilting your phone" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3.6"/></svg>Tilt</button>
   <header class="masthead">
@@ -199,6 +200,7 @@ page = f"""<!doctype html>
   <footer>
     <p>{len(albums)} records, {YEAR}. Artwork belongs to the respective artists and labels.</p>
   </footer>
+  </div>
 
   <dialog id="lightbox" aria-label="Album artwork">
     <img alt="">
@@ -330,6 +332,7 @@ page = f"""<!doctype html>
     else if (wanted !== '0') turnOn();
   }}
 
+  let tiltCapture = false;
   // Touch: press a cover and move your finger and it tilts to follow, like the cursor does
   // on desktop; lift and it settles back. A quick vertical swipe still scrolls the page: the
   // gesture only captures the finger if it paused on the cover first or set off sideways.
@@ -343,6 +346,7 @@ page = f"""<!doctype html>
     }};
     const release = () => {{
       clearTimeout(settle);
+      tiltCapture = false;
       cover.classList.remove('touching', 'following');
       cover.style.removeProperty('--ry'); cover.style.removeProperty('--rx');
     }};
@@ -362,6 +366,7 @@ page = f"""<!doctype html>
       if (!decided && Math.hypot(dx, dy) > 6) {{
         decided = true;
         held = performance.now() - t0 > 140 || Math.abs(dx) > Math.abs(dy);
+        tiltCapture = held;   // tells the pager this finger belongs to the cover
       }}
       if (Math.hypot(dx, dy) > 10) cover.dragged = true;
       if (held && e.cancelable) e.preventDefault();   // keep the page still while tilting
@@ -378,6 +383,108 @@ page = f"""<!doctype html>
     for (const e of entries) e.target.classList.toggle('live', e.isIntersecting);
   }}, {{ rootMargin: '75% 0px 75% 0px' }});   // reaches the album above and below, so each is built before it scrolls in
   covers.forEach(c => live.observe(c));
+
+  // Phones: a pager of our own in place of the browser's scrolling. iOS stops delivering
+  // motion-sensor readings while a page scrolls natively, which froze the tilt mid-swipe; here
+  // the page never scrolls at all. The whole column is one strip moved with a transform: a
+  // swipe drags it and it settles on the next album. Only the current album and its two
+  // neighbours are built in full 3D.
+  const strip = document.querySelector('.track');
+  const entryEls = [...document.querySelectorAll('.entry')];
+  const pagerMQ = matchMedia('(max-width: 560px) and (pointer: coarse)');
+  let paging = false, stops = [], cur = 0, prune = 0, suppressClick = false;
+  const place = (y, animate) => {{
+    strip.style.transition = animate ? '' : 'none';
+    strip.style.transform = `translate3d(0, ${{-y}}px, 0)`;
+  }};
+  function measure() {{
+    const vh = innerHeight, top = strip.getBoundingClientRect().top;
+    const max = Math.max(0, strip.scrollHeight - vh);
+    stops = entryEls.map((el, i) => {{
+      const r = el.getBoundingClientRect();
+      return i === 0 ? 0 : Math.round(Math.min(max, Math.max(0, r.top - top + r.height / 2 - vh / 2)));
+    }});
+    if (max - stops[stops.length - 1] > 8) stops.push(max);   // a last stop for the footer
+  }}
+  const near = i => Math.abs(i - Math.min(cur, covers.length - 1)) <= 1;
+  function go(i, animate = true) {{
+    cur = Math.max(0, Math.min(stops.length - 1, i));
+    covers.forEach((c, k) => {{
+      if (!near(k)) return;
+      c.classList.add('live');                                  // build the newcomers before they slide in...
+      c.querySelector('img').loading = 'eager';
+    }});
+    clearTimeout(prune);                                        // ...and drop the leavers once they are out of sight
+    prune = setTimeout(() => covers.forEach((c, k) => c.classList.toggle('live', near(k))), animate ? 650 : 0);
+    place(stops[cur], animate);
+  }}
+  function setPaging(on) {{
+    if (on === paging) return;
+    paging = on;
+    document.documentElement.classList.toggle('pager', on);
+    if (on) {{ live.disconnect(); scrollTo(0, 0); measure(); go(0, false); }}
+    else {{ clearTimeout(prune); strip.style.transform = strip.style.transition = ''; covers.forEach(c => live.observe(c)); }}
+  }}
+  {{
+    let y0 = 0, x0 = 0, lastY = 0, lastT = 0, speed = 0, active = false, moved = false;
+    strip.addEventListener('touchstart', e => {{
+      if (!paging || e.touches.length !== 1) {{ active = false; return; }}
+      active = true; moved = false; speed = 0;
+      y0 = lastY = e.touches[0].clientY; x0 = e.touches[0].clientX; lastT = performance.now();
+    }}, {{ passive: true }});
+    strip.addEventListener('touchmove', e => {{
+      if (!paging || !active || tiltCapture) return;
+      const y = e.touches[0].clientY, dy = y - y0, dx = e.touches[0].clientX - x0, now = performance.now();
+      if (!moved) {{
+        if (Math.hypot(dx, dy) < 8) return;
+        if (Math.abs(dx) > Math.abs(dy)) {{ active = false; return; }}   // sideways: not a page swipe
+        moved = true;
+      }}
+      if (e.cancelable) e.preventDefault();
+      if (now > lastT) speed = 0.7 * speed + 0.3 * (y - lastY) / (now - lastT);
+      lastY = y; lastT = now;
+      let at = stops[cur] - dy;                                  // follow the finger, with resistance past either end
+      const end = stops[stops.length - 1];
+      if (at < 0) at *= 0.35; else if (at > end) at = end + (at - end) * 0.35;
+      place(at, false);
+    }}, {{ passive: false }});
+    const finish = () => {{
+      if (!paging || !active) return;
+      active = false;
+      if (!moved) return;
+      const dy = lastY - y0;
+      const step = (dy < -56 || speed < -0.45) ? 1 : (dy > 56 || speed > 0.45) ? -1 : 0;
+      suppressClick = true; setTimeout(() => {{ suppressClick = false; }}, 350);   // the lift that ends a swipe is not a tap
+      go(cur + step);
+    }};
+    strip.addEventListener('touchend', finish);
+    strip.addEventListener('touchcancel', finish);
+    addEventListener('click', e => {{ if (suppressClick) {{ e.preventDefault(); e.stopPropagation(); }} }}, true);
+    // other ways to turn the page: trackpad or wheel, keys, and keyboard focus landing on another album
+    let wheelSum = 0, wheelAt = 0;
+    addEventListener('wheel', e => {{
+      if (!paging || document.getElementById('lightbox').open) return;
+      e.preventDefault();
+      const now = performance.now();
+      if (now - wheelAt < 550) return;
+      wheelSum += e.deltaY;
+      if (Math.abs(wheelSum) > 40) {{ go(cur + Math.sign(wheelSum)); wheelSum = 0; wheelAt = now; }}
+    }}, {{ passive: false }});
+    addEventListener('keydown', e => {{
+      if (!paging || document.getElementById('lightbox').open) return;
+      const step = {{ ArrowDown: 1, PageDown: 1, ArrowUp: -1, PageUp: -1 }}[e.key];
+      if (step) {{ e.preventDefault(); go(cur + step); }}
+    }});
+    addEventListener('focusin', e => {{
+      const i = paging ? entryEls.indexOf(e.target.closest && e.target.closest('.entry')) : -1;
+      if (i >= 0 && i !== cur) go(i);
+    }});
+    addEventListener('scroll', () => {{ if (paging && (scrollY || scrollX)) scrollTo(0, 0); }}, {{ passive: true }});
+    addEventListener('resize', () => {{ if (paging) {{ place(0, false); measure(); go(cur, false); }} }});
+  }}
+  pagerMQ.addEventListener('change', () => setPaging(pagerMQ.matches));
+  setPaging(pagerMQ.matches);
+  addEventListener('load', () => {{ if (paging) {{ place(0, false); measure(); go(cur, false); }} }});   // re-measure once fonts and images have settled
 
   addEventListener('scroll', () => {{ if (pointer && !queued) {{ queued = true; requestAnimationFrame(aim); }} }}, {{ passive: true }});
 
