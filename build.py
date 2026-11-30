@@ -72,6 +72,9 @@ if missing:
         print(f"missing artwork for {artist} / {album}: save the cover as art/full/{key}.jpg")
     sys.exit("build stopped: add the artwork above and run again")
 
+# The stylesheet's address changes whenever its contents do, so a browser can never pair a
+# fresh page with a stale cached stylesheet (the script and the styles must match).
+STYLE_VERSION = hashlib.sha1((ROOT / "style.css").read_bytes()).hexdigest()[:10]
 LINKS = json.loads((ROOT / "links.json").read_text()) if (ROOT / "links.json").exists() else {}
 (ART / "blur").mkdir(exist_ok=True)
 for old in (ART / "blur").glob("*.jpg"):
@@ -174,7 +177,7 @@ page = f"""<!doctype html>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v={STYLE_VERSION}">
 <script>
   // apply a saved theme before first paint; with none saved, the system setting decides
   try {{ const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; }} catch (e) {{}}
