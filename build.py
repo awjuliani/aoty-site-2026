@@ -277,35 +277,42 @@ page = f"""<!doctype html>
   // is on it replaces the finger-drag tilt below (a tap still spins). The pose is measured
   // from however the phone is being held, and that neutral point drifts slowly to follow you.
   // The lean is written once, on <body>; the CSS hands it to every cover.
-  let gyro = false, base = null, lean = null, leanQueued = false;
+  let gyro = false, base = null;
   const TILT_X = 1.1, TILT_Y = -0.9;   // degrees of lean per degree of phone tilt; flip a sign to reverse that axis
   const motionBtn = document.querySelector('.motion');
   const DOE = window.DeviceOrientationEvent;
   const remember = on => {{ try {{ localStorage.setItem('motion', on ? '1' : '0'); }} catch (e) {{}} }};
   let wanted = null;
   try {{ wanted = localStorage.getItem('motion'); }} catch (e) {{}}
-  function applyLean() {{
-    leanQueued = false;
-    if (!gyro) return;
-    document.body.style.setProperty('--lean-y', lean.ry.toFixed(1) + 'deg');
-    document.body.style.setProperty('--lean-x', lean.rx.toFixed(1) + 'deg');
-  }}
+  let lastTilt = 0, regain = 0;
   function onTilt(e) {{
     if (e.gamma == null || e.beta == null || calm.matches) return;
+    const now = performance.now();
     if (!gyro) {{
       gyro = true; document.body.classList.add('gyro'); motionBtn.setAttribute('aria-pressed', 'true');
       for (const c of covers) {{ c.style.removeProperty('--ry'); c.style.removeProperty('--rx'); c.classList.remove('touching', 'following'); }}
     }}
     if (!base) base = {{ g: e.gamma, b: e.beta }};
     base.g += (e.gamma - base.g) * 0.003; base.b += (e.beta - base.b) * 0.003;
+    if (now - lastTilt < 16) return;                    // at most once a frame
+    // After a pause in readings (iOS holds them back while the page is scrolling), glide to the
+    // new pose instead of snapping to it.
+    if (lastTilt && now - lastTilt > 160) {{
+      document.body.classList.add('regain');
+      clearTimeout(regain);
+      regain = setTimeout(() => document.body.classList.remove('regain'), 900);
+    }}
+    lastTilt = now;
     const clamp = (v, m) => Math.max(-m, Math.min(m, v));
-    lean = {{ ry: clamp((e.gamma - base.g) * TILT_X, 30), rx: clamp((e.beta - base.b) * TILT_Y, 24) }};
-    if (!leanQueued) {{ leanQueued = true; requestAnimationFrame(applyLean); }}
+    // written straight from the sensor event, not via requestAnimationFrame, so nothing extra
+    // has to run for the covers to move while the page is being scrolled
+    document.body.style.setProperty('--lean-y', clamp((e.gamma - base.g) * TILT_X, 30).toFixed(1) + 'deg');
+    document.body.style.setProperty('--lean-x', clamp((e.beta - base.b) * TILT_Y, 24).toFixed(1) + 'deg');
   }}
   const startTilt = () => addEventListener('deviceorientation', onTilt, {{ passive: true }});
   function stopTilt() {{
     removeEventListener('deviceorientation', onTilt);
-    gyro = false; base = null;
+    gyro = false; base = null; lastTilt = 0;
     document.body.classList.remove('gyro');
     motionBtn.setAttribute('aria-pressed', 'false');
   }}

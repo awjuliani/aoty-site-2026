@@ -379,6 +379,7 @@ dialog .caption {
 .motion[aria-pressed="true"] { color: var(--ink); border-color: var(--ink); }
 .motion[aria-pressed="true"] svg { transform: perspective(3em) rotateY(40deg) rotateX(-12deg); fill: currentColor; fill-opacity: .25; }
 .gyro .cover { --ry: var(--lean-y, 0deg); --rx: var(--lean-x, 0deg); }   /* every cover takes the phone's lean */
+.gyro.regain .slab { transition-duration: .9s; }                         /* glide after a gap in readings */
 .gyro .slab { transition-duration: .25s; }                               /* and tracks it closely */
 .theme:hover, .theme:focus-visible { color: var(--ink); border-color: var(--ink); outline: none; }
 body { transition: background-color .4s, color .4s; }
