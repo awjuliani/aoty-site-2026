@@ -324,7 +324,7 @@ dialog .caption {
   .slab { transition: none; }
 }
 
-.theme {
+.theme, .motion {
   position: absolute;
   top: 20px;
   right: clamp(20px, 5vw, 56px);
@@ -339,5 +339,7 @@ dialog .caption {
   cursor: pointer;
   transition: color .2s, border-color .2s;
 }
-.theme:hover, .theme:focus-visible { color: var(--ink); border-color: var(--ink); outline: none; }
+.motion { right: auto; left: clamp(20px, 5vw, 56px); }
+.gyro .slab { transition-duration: .25s; }   /* covers track the phone's tilt closely */
+.theme:hover, .theme:focus-visible, .motion:hover, .motion:focus-visible { color: var(--ink); border-color: var(--ink); outline: none; }
 body { transition: background-color .4s, color .4s; }

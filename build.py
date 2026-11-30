@@ -182,6 +182,7 @@ page = f"""<!doctype html>
 </head>
 <body>
   <button class="theme" type="button" aria-label="Switch between light and dark mode"></button>
+  <button class="motion" type="button" hidden>Enable tilt</button>
   <header class="masthead">
     <p class="kicker">Arthur&rsquo;s</p>
     <h1>Albums of the Year</h1>
@@ -269,6 +270,46 @@ page = f"""<!doctype html>
     if (!queued) {{ queued = true; requestAnimationFrame(aim); }}
   }}
   addEventListener('pointermove', track, {{ passive: true }});
+  // Phones with a motion sensor: the covers lean as you tilt the phone. Once that is running
+  // it replaces the finger-drag tilt below (a tap still spins). The pose is measured from
+  // however the phone is being held, and that neutral point drifts slowly to follow you.
+  let gyro = false, base = null, lean = null, leanQueued = false;
+  function applyLean() {{
+    leanQueued = false;
+    for (const cover of covers) {{
+      if (!cover.classList.contains('live')) continue;
+      cover.style.setProperty('--ry', lean.ry.toFixed(1) + 'deg');
+      cover.style.setProperty('--rx', lean.rx.toFixed(1) + 'deg');
+    }}
+  }}
+  function onTilt(e) {{
+    if (e.gamma == null || e.beta == null || calm.matches) return;
+    if (!gyro) {{ gyro = true; document.body.classList.add('gyro'); motionBtn.hidden = true; }}
+    if (!base) base = {{ g: e.gamma, b: e.beta }};
+    base.g += (e.gamma - base.g) * 0.003; base.b += (e.beta - base.b) * 0.003;
+    const clamp = (v, m) => Math.max(-m, Math.min(m, v));
+    lean = {{ ry: clamp((e.gamma - base.g) * TILT_X, 30), rx: clamp((e.beta - base.b) * TILT_Y, 24) }};
+    if (!leanQueued) {{ leanQueued = true; requestAnimationFrame(applyLean); }}
+  }}
+  const TILT_X = 1.1, TILT_Y = -0.9;   // degrees of lean per degree of phone tilt; flip a sign to reverse that axis
+  const motionBtn = document.querySelector('.motion');
+  const DOE = window.DeviceOrientationEvent;
+  const touchDevice = matchMedia('(pointer: coarse)').matches;
+  const startTilt = () => addEventListener('deviceorientation', onTilt, {{ passive: true }});
+  if (DOE && touchDevice && typeof DOE.requestPermission === 'function') {{
+    // iOS: motion access must be asked for from a tap, and re-confirmed (silently) on each visit
+    const ask = () => DOE.requestPermission().then(state => {{
+      if (state === 'granted') {{ startTilt(); motionBtn.hidden = true; try {{ localStorage.setItem('motion', '1'); }} catch (e) {{}} }}
+      else {{ try {{ localStorage.removeItem('motion'); }} catch (e) {{}} }}
+    }}).catch(() => {{}});
+    let remembered = false;
+    try {{ remembered = localStorage.getItem('motion') === '1'; }} catch (e) {{}}
+    if (remembered) addEventListener('touchend', ask, {{ once: true }});
+    else {{ motionBtn.hidden = false; motionBtn.addEventListener('click', ask); }}
+  }} else if (DOE && touchDevice) {{
+    startTilt();   // Android and others: no permission step
+  }}
+
   // Touch: press a cover and move your finger and it tilts to follow, like the cursor does
   // on desktop; lift and it settles back. A quick vertical swipe still scrolls the page: the
   // gesture only captures the finger if it paused on the cover first or set off sideways.
@@ -286,7 +327,7 @@ page = f"""<!doctype html>
       cover.style.removeProperty('--ry'); cover.style.removeProperty('--rx');
     }};
     cover.addEventListener('touchstart', e => {{
-      if (calm.matches || e.touches.length !== 1) return;
+      if (calm.matches || gyro || e.touches.length !== 1) return;
       const t = e.touches[0];
       t0 = performance.now(); x0 = t.clientX; y0 = t.clientY; decided = held = cover.dragged = false;
       cover.classList.add('touching');
@@ -296,7 +337,7 @@ page = f"""<!doctype html>
       settle = setTimeout(() => cover.classList.add('following'), 420);
     }}, {{ passive: true }});
     cover.addEventListener('touchmove', e => {{
-      if (calm.matches || e.touches.length !== 1) return;
+      if (calm.matches || gyro || e.touches.length !== 1) return;
       const t = e.touches[0], dx = t.clientX - x0, dy = t.clientY - y0;
       if (!decided && Math.hypot(dx, dy) > 6) {{
         decided = true;
