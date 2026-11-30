@@ -186,11 +186,18 @@ page = f"""<!doctype html>
 <body>
   <div class="track">
   <button class="theme" type="button" aria-label="Switch between light and dark mode"></button>
-  <button class="motion" type="button" aria-pressed="false" aria-label="Tilt the covers by tilting your phone" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3.6"/></svg>Tilt</button>
   <header class="masthead">
     <p class="kicker">Arthur&rsquo;s</p>
     <h1>Albums of the Year</h1>
     <p class="year"><span>{YEAR}</span></p>
+    <!-- phones only: the opening screen's controls and a line on how to get around -->
+    <div class="intro">
+      <ul class="hints">
+        <li>Tap a cover to spin it</li>
+        <li class="tilt-hint"><button class="motion" type="button" aria-pressed="false" aria-label="Tilt the covers by tilting your phone" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3.6"/></svg><span class="off">Turn on tilt</span><span class="on">Tilt is on</span></button><span class="why">The covers lean as you move your phone</span></li>
+      </ul>
+    </div>
+    <p class="swipe-cue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 14.5l7-7 7 7"/></svg>Swipe up to begin</p>
   </header>
 
   <main>

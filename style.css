@@ -413,3 +413,72 @@ html.pager .track {
   transition: transform .55s cubic-bezier(.22,.8,.24,1);
 }
 @media (prefers-reduced-motion: reduce) { html.pager .track { transition-duration: .01s; } }
+
+/* Opening screen on phones: just the title, the tilt switch and how to get around. Hidden
+   everywhere else (.intro passes its children straight through, so the tilt switch keeps its
+   place at the top left on larger touch screens). */
+.intro { display: contents; }
+.hints { list-style: none; }
+.hints li:not(.tilt-hint), .tilt-hint .why, .swipe-cue { display: none; }
+html.pager .masthead {
+  position: relative;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-block: 88px 132px;
+}
+html.pager .intro { display: block; margin-top: 3.2rem; }
+html.pager .hints {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.5rem;
+  font: 0.64rem var(--sans);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  line-height: 1.7;
+  color: var(--muted);
+}
+html.pager .hints li:not(.tilt-hint) { display: block; }
+html.pager .tilt-hint { display: flex; flex-direction: column; align-items: center; gap: 0.9rem; }
+html.pager .tilt-hint:has(.motion[hidden]) { display: none; }
+html.pager .tilt-hint .why { display: block; max-width: 17em; }
+/* on the opening screen the switch is plainly a button: larger, outlined in the text colour
+   while off, and filled solid once on */
+html.pager .motion {
+  position: static;
+  font-size: 0.7rem;
+  padding: 1.05em 1.7em 1.05em 1.4em;
+  color: var(--ink);
+  border-color: var(--ink);
+}
+html.pager .motion[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+html.pager .swipe-cue {
+  display: block;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(34px + env(safe-area-inset-bottom, 0px));
+  font: 0.64rem var(--sans);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.swipe-cue svg {
+  display: block;
+  width: 1.9em;
+  height: 1.9em;
+  margin: 0 auto 0.5em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  animation: nudge 2.2s ease-in-out infinite;
+}
+@keyframes nudge { 0%, 100% { transform: translateY(3px); opacity: .55; } 50% { transform: translateY(-4px); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .swipe-cue svg { animation: none; } }
+.motion .on, .motion[aria-pressed="true"] .off { display: none; }
+.motion[aria-pressed="true"] .on { display: inline; }
