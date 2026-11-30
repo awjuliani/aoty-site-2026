@@ -324,7 +324,7 @@ dialog .caption {
   .slab { transition: none; }
 }
 
-.theme, .motion {
+.theme {
   position: absolute;
   top: 20px;
   right: clamp(20px, 5vw, 56px);
@@ -339,7 +339,37 @@ dialog .caption {
   cursor: pointer;
   transition: color .2s, border-color .2s;
 }
-.motion { right: auto; left: clamp(20px, 5vw, 56px); }
-.gyro .slab { transition-duration: .25s; }   /* covers track the phone's tilt closely */
-.theme:hover, .theme:focus-visible, .motion:hover, .motion:focus-visible { color: var(--ink); border-color: var(--ink); outline: none; }
+/* Phone-tilt switch: the same quiet small capitals as the links, with a little slab that
+   stands upright when off and leans over when on */
+.motion {
+  position: absolute;
+  top: 20px;
+  left: clamp(20px, 5vw, 56px);
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: 0.62rem var(--sans);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  padding: 0.7em 0;
+  cursor: pointer;
+  transition: color .3s;
+}
+.motion[hidden] { display: none; }
+.motion svg {
+  width: 1.9em;
+  height: 1.9em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  transition: transform .5s cubic-bezier(.2,.7,.2,1), fill .3s;
+}
+.motion[aria-pressed="true"] { color: var(--ink); }
+.motion[aria-pressed="true"] svg { transform: perspective(3em) rotateY(38deg) rotateX(-12deg); fill: color-mix(in srgb, currentColor 22%, transparent); }
+.gyro .cover { --ry: var(--lean-y, 0deg); --rx: var(--lean-x, 0deg); }   /* every cover takes the phone's lean */
+.gyro .slab { transition-duration: .25s; }                               /* and tracks it closely */
+.theme:hover, .theme:focus-visible { color: var(--ink); border-color: var(--ink); outline: none; }
 body { transition: background-color .4s, color .4s; }
