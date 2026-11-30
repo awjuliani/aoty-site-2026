@@ -218,6 +218,7 @@ page = f"""<!doctype html>
   document.querySelectorAll('.enlarge').forEach(btn => btn.addEventListener('click', () => enlarge(btn)));
   document.querySelectorAll('.cover').forEach(cover => {{
     cover.addEventListener('click', () => {{
+      if (cover.dragged) {{ cover.dragged = false; return; }}   // a finger drag is not a tap
       if (calm.matches) return enlarge(cover.closest('.entry').querySelector('.enlarge'));
       cover.classList.remove('spin');
       void cover.offsetWidth;               // restart the animation on repeat clicks
@@ -263,10 +264,48 @@ page = f"""<!doctype html>
   }}
   function track(e) {{
     if (calm.matches) return;
-    pointer = e && e.pointerType === 'mouse' ? {{ x: e.clientX, y: e.clientY }} : null;
+    if (e.pointerType !== 'mouse') return;   // touch has its own handling below
+    pointer = {{ x: e.clientX, y: e.clientY }};
     if (!queued) {{ queued = true; requestAnimationFrame(aim); }}
   }}
   addEventListener('pointermove', track, {{ passive: true }});
+  // Touch: press a cover and move your finger and it tilts to follow, like the cursor does
+  // on desktop; lift and it settles back. A quick vertical swipe still scrolls the page: the
+  // gesture only captures the finger if it paused on the cover first or set off sideways.
+  for (const cover of covers) {{
+    let t0 = 0, x0 = 0, y0 = 0, decided = false, held = false;
+    const tilt = touch => {{
+      const r = cover.getBoundingClientRect();
+      const clamp = v => Math.max(-1, Math.min(1, v));
+      cover.style.setProperty('--ry', (26 * clamp((touch.clientX - (r.left + r.width / 2)) / (r.width * 0.45))).toFixed(1) + 'deg');
+      cover.style.setProperty('--rx', (-22 * clamp((touch.clientY - (r.top + r.width * 0.45)) / (r.width * 0.45))).toFixed(1) + 'deg');
+    }};
+    const release = () => {{
+      cover.classList.remove('touching');
+      cover.style.removeProperty('--ry'); cover.style.removeProperty('--rx');
+    }};
+    cover.addEventListener('touchstart', e => {{
+      if (calm.matches || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      t0 = performance.now(); x0 = t.clientX; y0 = t.clientY; decided = held = cover.dragged = false;
+      cover.classList.add('touching');
+      tilt(t);
+    }}, {{ passive: true }});
+    cover.addEventListener('touchmove', e => {{
+      if (calm.matches || e.touches.length !== 1) return;
+      const t = e.touches[0], dx = t.clientX - x0, dy = t.clientY - y0;
+      if (!decided && Math.hypot(dx, dy) > 6) {{
+        decided = true;
+        held = performance.now() - t0 > 140 || Math.abs(dx) > Math.abs(dy);
+      }}
+      if (Math.hypot(dx, dy) > 10) cover.dragged = true;
+      if (held && e.cancelable) e.preventDefault();   // keep the page still while tilting
+      tilt(t);
+    }}, {{ passive: false }});
+    cover.addEventListener('touchend', release);
+    cover.addEventListener('touchcancel', release);
+  }}
+
   addEventListener('scroll', () => {{ if (pointer && !queued) {{ queued = true; requestAnimationFrame(aim); }} }}, {{ passive: true }});
 
 </script>
