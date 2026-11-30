@@ -1,0 +1,277 @@
+#!/usr/bin/env python3
+"""Builds index.html from arthur_aoty_2026.csv. Run: python3 build.py
+
+The CSV is the only place the order lives: an album's rank is its row position, so to
+reorder the list you just move rows. Artwork and links are stored per album, not per rank:
+
+  art/full/<key>.jpg   full-resolution cover (the one file you must supply for a new album)
+  art/<key>.jpg        1000px display copy, made from the full one if missing
+  art/blur/<key>.jpg   tiny blurred backdrop, regenerated on every build
+  links.json           {"<key>": {"apple": ..., "spotify": ...}}; an album without links just omits them
+
+<key> comes from the artist and album text (see key_for); `python3 build.py --keys` lists them.
+"""
+import csv
+import hashlib
+import html
+import json
+import math
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).parent
+ART = ROOT / "art"
+YEAR = "2026"
+FADE_END = 30  # degrees round the rim (90 = flat face, 0 = widest point) where the art has fully faded
+FIXES = {"Prarie": "Prairie"}  # spelling corrections applied to the CSV text
+
+
+def key_for(artist, album):
+    """A stable file-safe name for an album, e.g. 'peter-gabriel--o-i'. Text with no plain
+    letters or digits (a symbol-only name) becomes a short hash of itself."""
+    def part(text):
+        slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+        return slug or "x" + hashlib.sha1(text.encode("utf-8")).hexdigest()[:8]
+    return f"{part(artist)}--{part(album)}"
+
+
+def read_albums():
+    """Albums in list order. Rank is simply the row's position under the `artist,album` header,
+    so reordering the list means moving rows in the CSV and nothing else."""
+    rows = [[" ".join(cell.split()) for cell in row] for row in csv.reader(open(ROOT / "arthur_aoty_2026.csv", encoding="utf-8"))]
+    header = next((i for i, row in enumerate(rows) if [c.lower() for c in row[:2]] == ["artist", "album"]), None)  # a `song` column may follow
+    if header is None:
+        sys.exit("build stopped: the CSV needs a header row reading  artist,album  above the list")
+    albums = []
+    for row in rows[header + 1:]:
+        if len(row) < 2 or not (row[0] and row[1]):
+            if any(row):
+                print(f"note: skipped a row that needs both an artist and an album: {row}")
+            continue
+        artist, album = row[:2]
+        song = row[2] if len(row) > 2 else ""   # optional third column: favourite song
+        for bad, good in FIXES.items():
+            artist, album = artist.replace(bad, good), album.replace(bad, good)
+        albums.append((len(albums) + 1, artist, album, key_for(artist, album), song))
+    return albums
+
+
+albums = read_albums()
+if "--keys" in sys.argv:
+    for rank, artist, album, key, _ in albums:
+        print(f"{rank:>2}  {key}   ({artist} / {album})")
+    sys.exit()
+
+missing = [(artist, album, key) for _, artist, album, key, _ in albums if not (ART / "full" / f"{key}.jpg").exists()]
+if missing:
+    for artist, album, key in missing:
+        print(f"missing artwork for {artist} / {album}: save the cover as art/full/{key}.jpg")
+    sys.exit("build stopped: add the artwork above and run again")
+
+LINKS = json.loads((ROOT / "links.json").read_text()) if (ROOT / "links.json").exists() else {}
+(ART / "blur").mkdir(exist_ok=True)
+for old in (ART / "blur").glob("*.jpg"):
+    old.unlink()
+
+
+def analyse(key):
+    """Makes the display copy if needed and the tiny blurred backdrop the browser stretches
+    behind the art, and returns the average colour of the cover's outer border."""
+    src = ART / f"{key}.jpg"
+    if not src.exists():
+        subprocess.run(["sips", "-Z", "1000", "-s", "format", "jpeg", "-s", "formatOptions", "82",
+                        str(ART / "full" / src.name), "--out", str(src)], capture_output=True, check=True)
+    subprocess.run(["sips", "-z", "10", "10", str(src), "--out", str(ART / "blur" / src.name)],
+                   capture_output=True, check=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        bmp = Path(tmp) / "t.bmp"
+        subprocess.run(["sips", "-z", "16", "16", "-s", "format", "bmp", str(src), "--out", str(bmp)],
+                       capture_output=True, check=True)
+        b = bmp.read_bytes()
+    off, w, h, bpp = struct.unpack_from("<I", b, 10)[0], *struct.unpack_from("<iiHH", b, 18)[:2], struct.unpack_from("<H", b, 28)[0]
+    step, stride, h = bpp // 8, (w * (bpp // 8) + 3) // 4 * 4, abs(h)
+    px = [[tuple(b[off + y * stride + x * step + c] for c in (2, 1, 0)) for x in range(w)] for y in range(h)]
+    def mean(pts):
+        return "#%02x%02x%02x" % tuple(round(sum(p[c] for p in pts) / len(pts)) for c in range(3))
+    return mean([px[y][x] for y in range(h) for x in range(w) if x in (0, w - 1) or y in (0, h - 1)])
+
+
+def slab(n, back, front):
+    """Stacked rounded sheets forming the slab's body. They follow a half-ellipse through the
+    depth (z = sin, inset = 1 - cos), so the rim is rounded front-to-back like a pillow.
+    Sheets near the front and back also carry the artwork at an opacity (--a) that falls to
+    zero as the rim curves away, so the art melts into the blurred body instead of stopping.
+
+    DOM order matters: sheets near a face are a fraction of a pixel apart, and the browser
+    breaks such depth ties by painting later elements on top. So each half is written from
+    the middle outwards, ending with its face."""
+    rear, fore = [], []
+    for i in range(1, n + 1):
+        deg = -90 + 180 * i / (n + 1)
+        t = math.radians(deg)
+        x = max(0.0, (abs(deg) - FADE_END) / (90 - FADE_END))
+        alpha = x * x * (3 - 2 * x)  # smoothstep
+        cls = "layer" + (" lit" if alpha > 0.004 else "") + (" rear" if deg < 0 else "")
+        style = f"--z:{math.sin(t) / 2:.4f};--k:{1 - math.cos(t):.4f}" + (f";--a:{alpha:.3f}" if alpha > 0.004 else "")
+        (rear if deg < 0 else fore).append(f'<span class="{cls}" style="{style}"></span>')
+    return "".join(rear[::-1]) + back + "".join(fore) + front
+
+
+# drawn, not typed: a font's own heart glyph sits small and low next to capitals
+HEART = ('<svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06'
+         'a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>')
+
+
+def card(rank, artist, album, key, song, eager=False):
+    a, t = html.escape(artist), html.escape(album)
+    art = f"art/{key}.jpg"
+    edge = analyse(key)
+    link = LINKS.get(key, {})
+    fav = f'\n            <p class="song" title="Favorite track"><span class="tag">{HEART}<span class="sr">Favorite</span> track:</span> {html.escape(song)}</p>' if song else ""
+    streams = "".join(
+        f'\n              <a href="{html.escape(link[k])}" target="_blank" rel="noopener" aria-label="{t} on {name}">{name}</a>'
+        for k, name in (("apple", "Apple Music"), ("spotify", "Spotify")) if link.get(k))
+    img = (f'<span class="face front"><img class="art" src="{art}" width="1000" height="1000" alt="{t} by {a}" '
+           f'loading="{"eager" if eager else "lazy"}" decoding="async"></span>')
+    return f"""
+      <li class="entry">
+        <button class="cover" style="--art: url('{art}'); --blur: url('art/blur/{key}.jpg'); --tint: {edge}" aria-label="Spin {t} by {a}">
+          <span class="scene">
+            <span class="slab">{slab(39, '<span class="face back"><span class="art"></span></span>', img)}</span>
+            <span class="reflect" aria-hidden="true">
+              <span class="slab">{slab(15, '<span class="face back"></span>', '<span class="face front"><span class="art"></span></span>')}</span>
+            </span>
+          </span>
+        </button>
+        <div class="meta">
+          <span class="rank">{rank:02d}</span>
+          <div class="text">
+            <h2 class="album">{t}</h2>
+            <p class="artist">{a}</p>{fav}
+            <p class="links">{streams}
+              <button class="enlarge" data-full="art/full/{key}.jpg" data-thumb="{art}" data-caption="{t} by {a}" aria-label="View full-size artwork for {t}">Artwork</button>
+            </p>
+          </div>
+        </div>
+      </li>"""
+
+
+def section(cls, items, eager=False):
+    return f'<ol class="{cls}">' + "".join(card(*x, eager=eager) for x in items) + "\n    </ol>"
+
+
+page = f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arthur's Albums of the Year {YEAR}</title>
+<meta name="description" content="Arthur's {len(albums)} favorite albums of {YEAR}.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+<script>
+  // apply a saved theme before first paint; with none saved, the system setting decides
+  try {{ const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; }} catch (e) {{}}
+</script>
+</head>
+<body>
+  <button class="theme" type="button" aria-label="Switch between light and dark mode"></button>
+  <header class="masthead">
+    <p class="kicker">Arthur&rsquo;s</p>
+    <h1>Albums of the Year</h1>
+    <p class="year"><span>{YEAR}</span></p>
+  </header>
+
+  <main>
+    {section("list", albums)}
+  </main>
+
+  <footer>
+    <p>{len(albums)} records, {YEAR}. Artwork belongs to the respective artists and labels.</p>
+  </footer>
+
+  <dialog id="lightbox" aria-label="Album artwork">
+    <img alt="">
+    <p class="caption"></p>
+  </dialog>
+
+<script>
+  const box = document.getElementById('lightbox');
+  const big = box.querySelector('img');
+  const cap = box.querySelector('.caption');
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  function enlarge(btn) {{
+    big.src = btn.dataset.thumb;           // show instantly, then upgrade to full resolution
+    const full = new Image();
+    full.onload = () => {{ if (box.open && box.dataset.for === btn.dataset.full) big.src = full.src; }};
+    box.dataset.for = btn.dataset.full;
+    full.src = btn.dataset.full;
+    big.alt = cap.textContent = btn.dataset.caption;
+    box.showModal();
+  }}
+  document.querySelectorAll('.enlarge').forEach(btn => btn.addEventListener('click', () => enlarge(btn)));
+  document.querySelectorAll('.cover').forEach(cover => {{
+    cover.addEventListener('click', () => {{
+      if (calm.matches) return enlarge(cover.closest('.entry').querySelector('.enlarge'));
+      cover.classList.remove('spin');
+      void cover.offsetWidth;               // restart the animation on repeat clicks
+      cover.classList.add('spin');
+    }});
+    cover.addEventListener('animationend', () => cover.classList.remove('spin'));
+  }});
+  box.addEventListener('click', () => box.close());
+
+  const root = document.documentElement, themeBtn = document.querySelector('.theme');
+  const isDark = () => (root.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
+  const label = () => themeBtn.textContent = isDark() ? 'Light mode' : 'Dark mode';
+  themeBtn.addEventListener('click', () => {{
+    root.dataset.theme = isDark() ? 'light' : 'dark';
+    try {{ localStorage.setItem('theme', root.dataset.theme); }} catch (e) {{}}
+    label();
+  }});
+  label();
+
+  // Every slab turns to face the cursor: fully toward you when it's over the cover, and
+  // angled further the farther away the cursor is. They hold their last pose when the cursor
+  // leaves the window; with no mouse at all they keep their resting tilt.
+  const covers = [...document.querySelectorAll('.cover')];
+  let pointer = null, queued = false;
+  function aim() {{
+    queued = false;
+    for (const cover of covers) {{
+      if (!pointer) {{ cover.style.removeProperty('--ry'); cover.style.removeProperty('--rx'); continue; }}
+      const r = cover.getBoundingClientRect();
+      if (r.bottom < -r.height || r.top > innerHeight + r.height) continue;   // far off screen
+      const dx = (pointer.x - (r.left + r.width / 2)) / (r.width * 1.6);
+      const dy = (pointer.y - (r.top + r.width * 0.45)) / (r.width * 1.6);
+      let ry = 14 * Math.tanh(dx), rx = -8 * Math.tanh(dy);
+      if (cover.matches(':hover')) {{
+        // under the cursor the slab reacts to where on it you are pointing, edge to edge
+        const clamp = v => Math.max(-1, Math.min(1, v));
+        ry = 24 * clamp((pointer.x - (r.left + r.width / 2)) / (r.width * 0.45));
+        rx = -20 * clamp((pointer.y - (r.top + r.width * 0.45)) / (r.width * 0.45));
+      }}
+      cover.style.setProperty('--ry', ry.toFixed(1) + 'deg');
+      cover.style.setProperty('--rx', rx.toFixed(1) + 'deg');
+    }}
+  }}
+  function track(e) {{
+    if (calm.matches) return;
+    pointer = e && e.pointerType === 'mouse' ? {{ x: e.clientX, y: e.clientY }} : null;
+    if (!queued) {{ queued = true; requestAnimationFrame(aim); }}
+  }}
+  addEventListener('pointermove', track, {{ passive: true }});
+  addEventListener('scroll', () => {{ if (pointer && !queued) {{ queued = true; requestAnimationFrame(aim); }} }}, {{ passive: true }});
+
+</script>
+</body>
+</html>
+"""
+(ROOT / "index.html").write_text(page, encoding="utf-8")
+print(f"Wrote index.html with {len(albums)} albums")

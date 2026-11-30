@@ -1,0 +1,322 @@
+:root {
+  --bg: #f4f1ea;
+  --ink: #1b1a17;
+  --muted: #7a7468;
+  --rule: #d9d3c5;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --sans: "Avenir Next", Avenir, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #121110; --ink: #ece7dc; --muted: #8f897c; --rule: #2e2b27; }
+}
+/* the toggle overrides the system setting in either direction */
+:root[data-theme="dark"]  { --bg: #121110; --ink: #ece7dc; --muted: #8f897c; --rule: #2e2b27; color-scheme: dark; }
+:root[data-theme="light"] { --bg: #f4f1ea; --ink: #1b1a17; --muted: #7a7468; --rule: #d9d3c5; color-scheme: light; }
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--serif);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.masthead, main, footer {
+  width: min(1180px, 100% - 2 * clamp(20px, 5vw, 56px));
+  margin-inline: auto;
+}
+
+/* Masthead */
+.masthead {
+  text-align: center;
+  padding: clamp(56px, 10vw, 120px) 0 clamp(40px, 7vw, 80px);
+}
+.kicker, .year, .artist, .rank, footer {
+  font-family: var(--sans);
+  text-transform: uppercase;
+  letter-spacing: 0.22em;
+}
+.kicker { font-size: 0.78rem; color: var(--muted); }
+h1 {
+  font-weight: 400;
+  font-style: italic;
+  font-size: clamp(2.6rem, 8vw, 6rem);
+  line-height: 1.02;
+  letter-spacing: -0.015em;
+  margin: 0.25em 0 0.35em;
+  text-wrap: balance;
+}
+.year {
+  font-size: 0.78rem;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 1.2em;
+}
+.year::before, .year::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
+
+/* Lists */
+.list {
+  --cols: 3;
+  --gap: clamp(20px, 3.2vw, 44px);
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;      /* a short last row sits centred */
+  gap: clamp(32px, 5vw, 64px) var(--gap);
+}
+.entry { min-width: 0; flex: none; width: calc((100% - (var(--cols) - 1) * var(--gap)) / var(--cols)); }
+
+/* 3D cover: a thick slab wrapped in its own artwork, standing on a reflective floor */
+.cover {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  container-type: inline-size;
+  --s: 80cqw;            /* slab edge */
+  --d: 10cqw;            /* slab thickness */
+  --e: 4cqw;             /* how far the rim curves in, front to back */
+  --r: 9cqw;             /* corner radius */
+  --rx: -5deg;
+  --ry: 26deg;
+  -webkit-tap-highlight-color: transparent;
+}
+/* Zoom grows the slab upward from the floor line, so it doesn't push into its reflection */
+.cover { --zoom: 1; --grow: translateY(calc((1 - var(--zoom)) * var(--s) / 2)) scale(var(--zoom)); }
+.scene > .slab { z-index: 1; }   /* and the slab always paints above its reflection */
+.cover:hover, .cover:focus-visible { --zoom: 1.09; }
+.cover:focus-visible { --ry: 12deg; --rx: -3deg; }
+.cover:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+.scene {
+  display: block;
+  position: relative;
+  height: calc(var(--s) + 24cqw);
+  padding-top: 5cqw;
+  perspective: 240cqw;
+  perspective-origin: 50% calc(5cqw + var(--s) / 2);
+}
+.slab {
+  display: block;
+  position: relative;
+  width: var(--s);
+  height: var(--s);
+  margin-inline: auto;
+  transform-style: preserve-3d;
+  transform: var(--grow) rotateX(var(--rx)) rotateY(var(--ry));
+  transition: transform .6s cubic-bezier(.2,.7,.2,1);
+}
+.spin .slab { animation: spin 1.5s cubic-bezier(.3,.1,.25,1.12); }
+/* The spin animates the separate `rotate` property, not `transform`, so it never fights
+   the transform transition that follows the cursor (which used to unwind the spin backwards). */
+@keyframes spin {
+  from { rotate: y 0deg; }
+  to   { rotate: y 360deg; }
+}
+
+/* The slab is a stack of rounded sheets filled with a heavily blurred copy of the artwork,
+   so the rim picks up the colours nearest to it and the art dissolves into it seamlessly. */
+.face, .layer {
+  --k: 1;
+  position: absolute;
+  inset: calc(var(--e) * var(--k));
+  display: block;
+  border-radius: calc(var(--r) - var(--e) * var(--k));
+  background: var(--tint, var(--rule)) var(--blur) 0 0 / 100% 100% no-repeat;
+}
+.layer {
+  transform: translateZ(calc(var(--d) * var(--z)));
+  background-image: linear-gradient(to bottom, rgb(255 255 255 / .14), rgb(0 0 0 / .32)), var(--blur);
+}
+.face, .layer { overflow: hidden; }
+.front { transform: translateZ(calc(var(--d) / 2)); }
+.back  { transform: rotateY(180deg) translateZ(calc(var(--d) / 2)); }
+
+/* The artwork is mapped to the slab's full outline, so every sheet shows the same picture
+   in register: sharp on the flat face, thinning out over the sheets that curve away. */
+.art, .lit::before {
+  content: "";
+  position: absolute;
+  display: block;
+  left: calc(-1 * var(--e) * var(--k));
+  top: calc(-1 * var(--e) * var(--k));
+  width: var(--s);
+  height: var(--s);
+  max-width: none;
+  background: var(--art) 0 0 / 100% 100% no-repeat;
+}
+.lit::before { opacity: var(--a); }
+.rear::before { transform: scaleX(-1); }   /* seen from behind, so it matches the back face */
+/* The reflection's box is padded on every side: its mask clips anything outside the box,
+   and the mirrored slab swings past its own square while it spins. */
+.reflect {
+  --gap: 6cqw;
+  --pad: 14cqw;
+  display: block;
+  position: absolute;
+  left: calc(-1 * var(--pad));
+  right: calc(-1 * var(--pad));
+  top: calc(5cqw + var(--s) + var(--gap) - var(--pad));
+  height: calc(var(--s) + 2 * var(--pad));
+  padding-top: var(--pad);
+  transform: scaleY(-1);
+  perspective: 240cqw;
+  perspective-origin: 50% calc(var(--pad) + var(--s) * 1.5 + var(--gap));
+  -webkit-mask-image: linear-gradient(to top, rgb(0 0 0 / .3) var(--pad), transparent calc(var(--pad) + 12cqw));
+          mask-image: linear-gradient(to top, rgb(0 0 0 / .3) var(--pad), transparent calc(var(--pad) + 12cqw));
+  pointer-events: none;
+}
+
+.meta {
+  display: flex;
+  gap: 1em;
+  align-items: baseline;
+  margin-top: 0;
+  padding-top: 0.9em;
+  border-top: 1px solid var(--rule);
+}
+.rank {
+  font-size: 0.72rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+.text { min-width: 0; flex: 1; }
+/* favourite track: one line, "♡ track: Title" */
+.song {
+  margin-top: 0.7em;
+  font-style: italic;
+  font-size: 0.95rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+/* label in the page's small capitals, sized so its letters stand as tall as the title's */
+.song .tag {
+  font: normal 0.74rem var(--sans);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-right: 0.2em;
+}
+.heart {
+  width: 1.12em;
+  height: 1.12em;
+  margin-right: 0.5em;
+  vertical-align: -0.2em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+}
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3em 1.3em;
+  margin-top: 0.9em;
+}
+.links a, .enlarge {
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: none;
+  color: var(--muted);
+  font: 0.6rem var(--sans);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  text-decoration: none;
+  padding: 0.3em 0;
+  cursor: pointer;
+  transition: color .2s;
+}
+.enlarge { cursor: zoom-in; }
+.links a:hover, .links a:focus-visible, .enlarge:hover, .enlarge:focus-visible {
+  color: var(--ink);
+  border-bottom-color: currentColor;
+  outline: none;
+}
+.album {
+  font-weight: 400;
+  font-style: italic;
+  font-size: 1.25rem;
+  line-height: 1.22;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.artist {
+  font-size: 0.7rem;
+  color: var(--muted);
+  margin-top: 0.55em;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+footer {
+  margin-top: clamp(64px, 10vw, 120px);
+  padding: 28px 0 56px;
+  border-top: 1px solid var(--rule);
+  font-size: 0.66rem;
+  color: var(--muted);
+  text-align: center;
+  line-height: 1.8;
+}
+
+/* Lightbox */
+dialog {
+  border: 0;
+  background: transparent;
+  margin: auto;
+  max-width: 100vw;
+  max-height: 100vh;
+  cursor: zoom-out;
+  overflow: visible;
+}
+dialog::backdrop { background: rgb(10 9 8 / .92); }
+dialog img {
+  display: block;
+  width: min(92vw, 92vh - 3.5rem);
+  height: auto;
+  aspect-ratio: 1;
+  box-shadow: 0 30px 80px rgb(0 0 0 / .6);
+}
+dialog .caption {
+  color: #cfc9bc;
+  font-style: italic;
+  text-align: center;
+  margin-top: 1em;
+  font-size: 0.95rem;
+  max-width: min(92vw, 92vh - 3.5rem);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 820px) {
+  .list { --cols: 2; }
+}
+@media (max-width: 560px) {
+  .meta { flex-direction: column; gap: 0.5em; }
+  .album { font-size: 1.05rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .slab { transition: none; }
+}
+
+.theme {
+  position: absolute;
+  top: 20px;
+  right: clamp(20px, 5vw, 56px);
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font: 0.62rem var(--sans);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  padding: 0.7em 1.2em;
+  cursor: pointer;
+  transition: color .2s, border-color .2s;
+}
+.theme:hover, .theme:focus-visible { color: var(--ink); border-color: var(--ink); outline: none; }
+body { transition: background-color .4s, color .4s; }
