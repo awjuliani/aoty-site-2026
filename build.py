@@ -306,6 +306,14 @@ page = f"""<!doctype html>
     cover.addEventListener('touchcancel', release);
   }}
 
+  // Phones: every sheet of every slab is its own GPU layer, and at one album per row that is
+  // more memory than mobile Safari allows. So on small screens (see the CSS) a cover is only
+  // built in full 3D while it is on screen; the rest keep just their flat front face.
+  const live = new IntersectionObserver(entries => {{
+    for (const e of entries) e.target.classList.toggle('live', e.isIntersecting);
+  }}, {{ rootMargin: '-8% 0px -8% 0px' }});
+  covers.forEach(c => live.observe(c));
+
   addEventListener('scroll', () => {{ if (pointer && !queued) {{ queued = true; requestAnimationFrame(aim); }} }}, {{ passive: true }});
 
 </script>

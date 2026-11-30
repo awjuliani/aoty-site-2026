@@ -304,6 +304,10 @@ dialog .caption {
   .entry { scroll-snap-align: center; }
   footer { scroll-snap-align: end; }
   .list { --cols: 1; row-gap: 72px; }
+  /* memory: build a slab's body only while it is on screen (.live is set by the script),
+     with half as many sheets, and reflect just its face */
+  .cover:not(.live) .layer, .cover:not(.live) .back, .cover:not(.live) .reflect { display: none; }
+  .slab > .layer:nth-child(even), .reflect .layer, .reflect .back { display: none; }
   .cover { touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   .album { font-size: 1.45rem; }
   .artist { font-size: 0.74rem; }
