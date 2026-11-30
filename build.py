@@ -409,13 +409,14 @@ page = f"""<!doctype html>
   const near = i => Math.abs(i - Math.min(cur, covers.length - 1)) <= 1;
   function go(i, animate = true) {{
     cur = Math.max(0, Math.min(stops.length - 1, i));
-    covers.forEach((c, k) => {{
-      if (!near(k)) return;
-      c.classList.add('live');                                  // build the newcomers before they slide in...
-      c.querySelector('img').loading = 'eager';
-    }});
-    clearTimeout(prune);                                        // ...and drop the leavers once they are out of sight
-    prune = setTimeout(() => covers.forEach((c, k) => c.classList.toggle('live', near(k))), animate ? 650 : 0);
+    // The album being swiped to is already built (it was a neighbour). Rebuilding the set of
+    // built slabs waits until the slide has finished, so no heavy work lands mid-animation.
+    covers[Math.min(cur, covers.length - 1)].classList.add('live');   // only missing after two swipes in quick succession
+    clearTimeout(prune);
+    prune = setTimeout(() => covers.forEach((c, k) => {{
+      c.classList.toggle('live', near(k));
+      if (near(k)) c.querySelector('img').loading = 'eager';
+    }}), animate ? 620 : 0);
     place(stops[cur], animate);
   }}
   function setPaging(on) {{

@@ -309,12 +309,32 @@ dialog .caption {
   .entry { scroll-snap-align: center; scroll-snap-stop: always; }   /* one album per swipe, never skipping one */
   footer { scroll-snap-align: end; }
   .list { --cols: 1; row-gap: 72px; }
-  /* memory: build a slab's body only while it is on screen (.live is set by the script),
-     with half as many sheets, and reflect just its face */
-  /* hidden with `visibility`, not `display`: switching display re-runs layout mid-scroll, and
-     Safari answers a layout change by re-snapping, sometimes onto the next album */
-  .cover:not(.live) .layer, .cover:not(.live) .back, .cover:not(.live) .reflect { visibility: hidden; }
+  /* Memory and speed. Every sheet of a slab is its own GPU image, so on phones:
+     - a slab's body exists only for the current album and its neighbours (.live, set by the
+       script); the others are not built at all;
+     - half the sheets are dropped, and the reflection shows just the face;
+     - the remaining sheets are drawn at a third of their size and scaled up. Safari stores a
+       layer at the size it is laid out, so each takes a ninth of the memory; they only form
+       the soft rim, so the lower resolution doesn't show. */
+  .cover:not(.live) .layer, .cover:not(.live) .back, .cover:not(.live) .reflect { display: none; }
   .slab > .layer:nth-child(even), .reflect .layer, .reflect .back { display: none; }
+  .cover { --q: 3; }
+  .layer {
+    inset: auto;
+    left: calc(var(--e) * var(--k));
+    top: calc(var(--e) * var(--k));
+    width: calc((var(--s) - 2 * var(--e) * var(--k)) / var(--q));
+    height: calc((var(--s) - 2 * var(--e) * var(--k)) / var(--q));
+    border-radius: calc((var(--r) - var(--e) * var(--k)) / var(--q));
+    transform-origin: 0 0;
+    transform: translateZ(calc(var(--d) * var(--z))) scale(var(--q));
+  }
+  .lit::before {
+    left: calc(-1 * var(--e) * var(--k) / var(--q));
+    top: calc(-1 * var(--e) * var(--k) / var(--q));
+    width: calc(var(--s) / var(--q));
+    height: calc(var(--s) / var(--q));
+  }
   .cover { touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   .album { font-size: 1.45rem; }
   .artist { font-size: 0.74rem; }
@@ -391,7 +411,6 @@ html.pager { scroll-snap-type: none; overflow: hidden; height: 100%; overscroll-
 html.pager body { position: fixed; inset: 0; overflow: hidden; overscroll-behavior: none; touch-action: none; }
 html.pager .track {
   touch-action: pinch-zoom;
-  will-change: transform;
   transition: transform .55s cubic-bezier(.22,.8,.24,1);
 }
 @media (prefers-reduced-motion: reduce) { html.pager .track { transition-duration: .01s; } }
