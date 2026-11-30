@@ -273,7 +273,7 @@ page = f"""<!doctype html>
   // on desktop; lift and it settles back. A quick vertical swipe still scrolls the page: the
   // gesture only captures the finger if it paused on the cover first or set off sideways.
   for (const cover of covers) {{
-    let t0 = 0, x0 = 0, y0 = 0, decided = false, held = false;
+    let t0 = 0, x0 = 0, y0 = 0, decided = false, held = false, settle = 0;
     const tilt = touch => {{
       const r = cover.getBoundingClientRect();
       const clamp = v => Math.max(-1, Math.min(1, v));
@@ -281,7 +281,8 @@ page = f"""<!doctype html>
       cover.style.setProperty('--rx', (-22 * clamp((touch.clientY - (r.top + r.width * 0.45)) / (r.width * 0.45))).toFixed(1) + 'deg');
     }};
     const release = () => {{
-      cover.classList.remove('touching');
+      clearTimeout(settle);
+      cover.classList.remove('touching', 'following');
       cover.style.removeProperty('--ry'); cover.style.removeProperty('--rx');
     }};
     cover.addEventListener('touchstart', e => {{
@@ -290,6 +291,9 @@ page = f"""<!doctype html>
       t0 = performance.now(); x0 = t.clientX; y0 = t.clientY; decided = held = cover.dragged = false;
       cover.classList.add('touching');
       tilt(t);
+      // ease into the first pose at the normal pace, then switch to tracking the finger closely
+      clearTimeout(settle);
+      settle = setTimeout(() => cover.classList.add('following'), 420);
     }}, {{ passive: true }});
     cover.addEventListener('touchmove', e => {{
       if (calm.matches || e.touches.length !== 1) return;

@@ -91,7 +91,8 @@ h1 {
 .scene > .slab { z-index: 1; }   /* and the slab always paints above its reflection */
 @media (hover: hover) { .cover:hover { --zoom: 1.09; } }   /* touch screens leave :hover stuck after a tap */
 .cover:focus-visible, .cover.touching { --zoom: 1.09; }
-.touching .slab { transition-duration: .16s; }              /* follow a finger closely */
+.touching .slab { transition-duration: .45s; }              /* ease into the pose under a finger... */
+.following .slab { transition-duration: .14s; }             /* ...then track it closely */
 .cover:focus-visible { --ry: 12deg; --rx: -3deg; }
 .cover:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
@@ -299,7 +300,11 @@ dialog .caption {
 }
 /* Phones: one album per row, and scrolling settles on one album at a time */
 @media (max-width: 560px) {
-  html { scroll-snap-type: y mandatory; }
+  html { scroll-snap-type: y mandatory; overflow-x: hidden; }
+  /* vertical scrolling only: nothing may widen the page (tilted slabs and the reflections'
+     padding reach past the screen edge), and sideways panning is switched off */
+  body { overflow-x: hidden; overflow-x: clip; width: 100%; touch-action: pan-y pinch-zoom; overscroll-behavior-x: none; }
+  main { overflow-x: clip; }
   .masthead { scroll-snap-align: start; }
   .entry { scroll-snap-align: center; }
   footer { scroll-snap-align: end; }
