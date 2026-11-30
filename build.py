@@ -397,21 +397,27 @@ page = f"""<!doctype html>
     strip.style.transition = animate ? '' : 'none';
     strip.style.transform = `translate3d(0, ${{-y}}px, 0)`;
   }};
+  let stopAlbum = [];   // which album each stop shows (the top and footer stops borrow the first and last)
   function measure() {{
     const vh = innerHeight, top = strip.getBoundingClientRect().top;
     const max = Math.max(0, strip.scrollHeight - vh);
-    stops = entryEls.map((el, i) => {{
+    stops = []; stopAlbum = [];
+    entryEls.forEach((el, i) => {{
       const r = el.getBoundingClientRect();
-      return i === 0 ? 0 : Math.round(Math.min(max, Math.max(0, r.top - top + r.height / 2 - vh / 2)));
+      const y = Math.round(Math.min(max, Math.max(0, r.top - top + r.height / 2 - vh / 2)));
+      // the page opens on the title; the first album then gets a stop of its own, centred like
+      // the rest, unless the screen is tall enough that the two would be nearly the same place
+      if (i === 0 && y > 48) {{ stops.push(0); stopAlbum.push(0); }}
+      stops.push(i === 0 && y <= 48 ? 0 : y); stopAlbum.push(i);
     }});
-    if (max - stops[stops.length - 1] > 8) stops.push(max);   // a last stop for the footer
+    if (max - stops[stops.length - 1] > 8) {{ stops.push(max); stopAlbum.push(entryEls.length - 1); }}   // a last stop for the footer
   }}
-  const near = i => Math.abs(i - Math.min(cur, covers.length - 1)) <= 1;
+  const near = i => Math.abs(i - stopAlbum[cur]) <= 1;
   function go(i, animate = true) {{
     cur = Math.max(0, Math.min(stops.length - 1, i));
     // The album being swiped to is already built (it was a neighbour). Rebuilding the set of
     // built slabs waits until the slide has finished, so no heavy work lands mid-animation.
-    covers[Math.min(cur, covers.length - 1)].classList.add('live');   // only missing after two swipes in quick succession
+    covers[stopAlbum[cur]].classList.add('live');   // only missing after two swipes in quick succession
     clearTimeout(prune);
     prune = setTimeout(() => covers.forEach((c, k) => {{
       c.classList.toggle('live', near(k));
@@ -478,7 +484,8 @@ page = f"""<!doctype html>
     }});
     addEventListener('focusin', e => {{
       const i = paging ? entryEls.indexOf(e.target.closest && e.target.closest('.entry')) : -1;
-      if (i >= 0 && i !== cur) go(i);
+      // an album's own centred stop: the later of the two for the first album, the earlier for the last
+      if (i >= 0 && i !== stopAlbum[cur]) go(i === 0 ? stopAlbum.lastIndexOf(0) : stopAlbum.indexOf(i));
     }});
     addEventListener('scroll', () => {{ if (paging && (scrollY || scrollX)) scrollTo(0, 0); }}, {{ passive: true }});
     addEventListener('resize', () => {{ if (paging) {{ place(0, false); measure(); go(cur, false); }} }});

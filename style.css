@@ -313,12 +313,12 @@ dialog .caption {
      - a slab's body exists only for the current album and its neighbours (.live, set by the
        script); the others are not built at all;
      - half the sheets are dropped, and the reflection shows just the face;
-     - the remaining sheets are drawn at a third of their size and scaled up. Safari stores a
-       layer at the size it is laid out, so each takes a ninth of the memory; they only form
+     - the remaining sheets are drawn at half their size and scaled up. Safari stores a
+       layer at the size it is laid out, so each takes a quarter of the memory; they only form
        the soft rim, so the lower resolution doesn't show. */
   .cover:not(.live) .layer, .cover:not(.live) .back, .cover:not(.live) .reflect { display: none; }
   .slab > .layer:nth-child(even), .reflect .layer, .reflect .back { display: none; }
-  .cover { --q: 3; }
+  .cover { --q: 2; }
   .layer {
     inset: auto;
     left: calc(var(--e) * var(--k));
