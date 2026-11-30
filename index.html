@@ -8,7 +8,7 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=72740e248c">
+<link rel="stylesheet" href="style.css?v=d99d6478c6">
 <script>
   // apply a saved theme before first paint; with none saved, the system setting decides
   try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
@@ -601,35 +601,48 @@
   const remember = on => { try { localStorage.setItem('motion', on ? '1' : '0'); } catch (e) {} };
   let wanted = null;
   try { wanted = localStorage.getItem('motion'); } catch (e) {}
-  let lastTilt = 0, regain = 0;
+  // Sensor readings are noisy, so they never drive the covers directly. Each reading nudges a
+  // filtered target; a per-frame loop then eases the shown pose toward that target. Two gentle
+  // stages remove the jitter without making the covers feel late, and after any pause in
+  // readings the pose simply glides to where it should be.
+  const SMOOTH_IN = 80, SMOOTH_OUT = 120;   // milliseconds; raise either for a calmer, heavier feel
+  let lastTilt = 0, lastFrame = 0, looping = false;
+  const target = { ry: 0, rx: 0 }, shown = { ry: 0, rx: 0 }, written = { ry: null, rx: null };
   function onTilt(e) {
     if (e.gamma == null || e.beta == null || calm.matches) return;
     const now = performance.now();
     if (!gyro) {
       gyro = true; document.body.classList.add('gyro'); motionBtn.setAttribute('aria-pressed', 'true');
+      shown.ry = 26; shown.rx = -5;   // start from the resting pose, so switching on glides too
       for (const c of covers) { c.style.removeProperty('--ry'); c.style.removeProperty('--rx'); c.classList.remove('touching', 'following'); }
     }
     if (!base) base = { g: e.gamma, b: e.beta };
     base.g += (e.gamma - base.g) * 0.003; base.b += (e.beta - base.b) * 0.003;
-    if (now - lastTilt < 16) return;                    // at most once a frame
-    // After a pause in readings (iOS holds them back while the page is scrolling), glide to the
-    // new pose instead of snapping to it.
-    if (lastTilt && now - lastTilt > 160) {
-      document.body.classList.add('regain');
-      clearTimeout(regain);
-      regain = setTimeout(() => document.body.classList.remove('regain'), 900);
-    }
-    lastTilt = now;
     const clamp = (v, m) => Math.max(-m, Math.min(m, v));
-    // written straight from the sensor event, not via requestAnimationFrame, so nothing extra
-    // has to run for the covers to move while the page is being scrolled
-    document.body.style.setProperty('--lean-y', clamp((e.gamma - base.g) * TILT_X, 30).toFixed(1) + 'deg');
-    document.body.style.setProperty('--lean-x', clamp((e.beta - base.b) * TILT_Y, 24).toFixed(1) + 'deg');
+    const ry = clamp((e.gamma - base.g) * TILT_X, 30), rx = clamp((e.beta - base.b) * TILT_Y, 24);
+    const k = lastTilt ? 1 - Math.exp(-Math.min(now - lastTilt, 100) / SMOOTH_IN) : 1;
+    target.ry += (ry - target.ry) * k; target.rx += (rx - target.rx) * k;
+    lastTilt = now;
+    if (!looping) { looping = true; lastFrame = now; requestAnimationFrame(frame); }
+  }
+  function frame(now) {
+    if (!gyro) { looping = false; return; }
+    const k = 1 - Math.exp(-Math.min(now - lastFrame, 50) / SMOOTH_OUT);
+    lastFrame = now;
+    shown.ry += (target.ry - shown.ry) * k; shown.rx += (target.rx - shown.rx) * k;
+    for (const [axis, name] of [['ry', '--lean-y'], ['rx', '--lean-x']]) {
+      const v = shown[axis].toFixed(2);
+      if (v !== written[axis]) { written[axis] = v; document.body.style.setProperty(name, v + 'deg'); }
+    }
+    // rest once the pose has caught up, and wake on the next reading
+    if (Math.abs(target.ry - shown.ry) + Math.abs(target.rx - shown.rx) < 0.01 && now - lastTilt > 400) { looping = false; return; }
+    requestAnimationFrame(frame);
   }
   const startTilt = () => addEventListener('deviceorientation', onTilt, { passive: true });
   function stopTilt() {
     removeEventListener('deviceorientation', onTilt);
     gyro = false; base = null; lastTilt = 0;
+    target.ry = target.rx = shown.ry = shown.rx = 0; written.ry = written.rx = null;
     document.body.classList.remove('gyro');
     motionBtn.setAttribute('aria-pressed', 'false');
   }
