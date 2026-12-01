@@ -114,13 +114,8 @@ h1 {
   transform: var(--grow) rotateX(var(--rx)) rotateY(var(--ry));
   transition: transform .6s cubic-bezier(.2,.7,.2,1);
 }
-.spin .slab { animation: spin 1.5s cubic-bezier(.3,.1,.25,1.12); }
-/* The spin animates the separate `rotate` property, not `transform`, so it never fights
-   the transform transition that follows the cursor (which used to unwind the spin backwards). */
-@keyframes spin {
-  from { rotate: y 0deg; }
-  to   { rotate: y 360deg; }
-}
+/* The spin is driven from script on the separate `rotate` property, not `transform`, so it
+   never fights the transform transition that follows the cursor. */
 
 /* The slab is a stack of rounded sheets filled with a heavily blurred copy of the artwork,
    so the rim picks up the colours nearest to it and the art dissolves into it seamlessly. */

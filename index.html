@@ -8,7 +8,7 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=3dd5a74b80">
+<link rel="stylesheet" href="style.css?v=618dc200be">
 <script>
   // apply a saved theme before first paint; with none saved, the system setting decides
   try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
@@ -544,15 +544,32 @@
     box.showModal();
   }
   document.querySelectorAll('.enlarge').forEach(btn => btn.addEventListener('click', () => enlarge(btn)));
+  const SPIN_K = 49, SPIN_C = 9.8, SPIN_REACH = 110;   // stiffness, damping, degrees of full pull
   document.querySelectorAll('.cover').forEach(cover => {
     cover.addEventListener('click', () => {
       if (cover.dragged) { cover.dragged = false; return; }   // a finger drag is not a tap
       if (calm.matches) return enlarge(cover.closest('.entry').querySelector('.enlarge'));
-      cover.classList.remove('spin');
-      void cover.offsetWidth;               // restart the animation on repeat clicks
-      cover.classList.add('spin');
+      // Each click queues one more full turn (three at most) onto a single continuous
+      // motion: a spring pulls the slab toward the target angle at a capped cruising speed.
+      if (cover.target - cover.angle <= 720) cover.target += 360;
+      if (!cover.spinning) { cover.spinning = true; cover.last = 0; requestAnimationFrame(cover.step); }
     });
-    cover.addEventListener('animationend', () => cover.classList.remove('spin'));
+    const slabs = cover.querySelectorAll('.slab');
+    cover.angle = cover.target = cover.speed = 0;
+    cover.step = now => {
+      let dt = Math.min(0.1, cover.last ? (now - cover.last) / 1000 : 0.016);
+      cover.last = now;
+      for (; dt > 0; dt -= 0.008) {                    // fixed small steps: same motion at any frame rate
+        const h = Math.min(0.008, dt);
+        const pull = Math.max(-SPIN_REACH, Math.min(SPIN_REACH, cover.target - cover.angle));
+        cover.speed += (SPIN_K * pull - SPIN_C * cover.speed) * h;
+        cover.angle += cover.speed * h;
+      }
+      const done = Math.abs(cover.target - cover.angle) < 0.05 && Math.abs(cover.speed) < 1;
+      if (done) cover.angle = cover.target = cover.speed = 0;
+      slabs.forEach(s => s.style.rotate = done ? '' : `y ${cover.angle.toFixed(2)}deg`);
+      if (done) cover.spinning = false; else requestAnimationFrame(cover.step);
+    };
   });
   box.addEventListener('click', () => box.close());
 
