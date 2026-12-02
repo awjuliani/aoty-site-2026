@@ -7,6 +7,8 @@ reorder the list you just move rows. Artwork and links are stored per album, not
   art/full/<key>.jpg   full-resolution cover (the one file you must supply for a new album)
   art/<key>.jpg        1000px display copy, made from the full one if missing
   art/blur/<key>.jpg   tiny blurred backdrop, regenerated on every build
+  art/rim/<key>.jpg    small copy of the art, and <key>.png the shaded backdrop: Chrome's rim
+                       sheets are built from these two (made automatically)
   links.json           {"<key>": {"apple": ..., "spotify": ...}}; an album without links just omits them
 
 <key> comes from the artist and album text (see key_for); `python3 build.py --keys` lists them.
@@ -21,12 +23,14 @@ import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).parent
 ART = ROOT / "art"
 YEAR = "2026"
 FADE_END = 30  # degrees round the rim (90 = flat face, 0 = widest point) where the art has fully faded
+RIM = 320       # size of the small art copy Chrome uses on the rim sheets
 FIXES = {"Prarie": "Prairie"}  # spelling corrections applied to the CSV text
 
 
@@ -81,6 +85,19 @@ for old in (ART / "blur").glob("*.jpg"):
     old.unlink()
 
 
+def pixels(path, size):
+    """An image resampled to size x size, as rows of (r, g, b) from the top down."""
+    with tempfile.TemporaryDirectory() as tmp:
+        bmp = Path(tmp) / "t.bmp"
+        subprocess.run(["sips", "-z", str(size), str(size), "-s", "format", "bmp", str(path), "--out", str(bmp)],
+                       capture_output=True, check=True)
+        b = bmp.read_bytes()
+    off, w, h, bpp = struct.unpack_from("<I", b, 10)[0], *struct.unpack_from("<iiHH", b, 18)[:2], struct.unpack_from("<H", b, 28)[0]
+    step, stride = bpp // 8, (w * (bpp // 8) + 3) // 4 * 4
+    rows = [[tuple(b[off + y * stride + x * step + c] for c in (2, 1, 0)) for x in range(w)] for y in range(abs(h))]
+    return rows[::-1] if h > 0 else rows   # a BMP is stored bottom row first unless its height is negative
+
+
 def analyse(key):
     """Makes the display copy if needed and the tiny blurred backdrop the browser stretches
     behind the art, and returns the average colour of the cover's outer border."""
@@ -90,14 +107,24 @@ def analyse(key):
                         str(ART / "full" / src.name), "--out", str(src)], capture_output=True, check=True)
     subprocess.run(["sips", "-z", "10", "10", str(src), "--out", str(ART / "blur" / src.name)],
                    capture_output=True, check=True)
-    with tempfile.TemporaryDirectory() as tmp:
-        bmp = Path(tmp) / "t.bmp"
-        subprocess.run(["sips", "-z", "16", "16", "-s", "format", "bmp", str(src), "--out", str(bmp)],
-                       capture_output=True, check=True)
-        b = bmp.read_bytes()
-    off, w, h, bpp = struct.unpack_from("<I", b, 10)[0], *struct.unpack_from("<iiHH", b, 18)[:2], struct.unpack_from("<H", b, 28)[0]
-    step, stride, h = bpp // 8, (w * (bpp // 8) + 3) // 4 * 4, abs(h)
-    px = [[tuple(b[off + y * stride + x * step + c] for c in (2, 1, 0)) for x in range(w)] for y in range(h)]
+    # Chrome's sheets (see style.css): a small copy of the art for the rim, and the blurred
+    # backdrop with the sheets' top-to-bottom shading baked in, so each is one plain image
+    rim = ART / "rim" / src.name
+    rim.parent.mkdir(exist_ok=True)
+    if not rim.exists() or rim.stat().st_mtime < src.stat().st_mtime:
+        subprocess.run(["sips", "-Z", str(RIM), "-s", "format", "jpeg", "-s", "formatOptions", "80",
+                        str(src), "--out", str(rim)], capture_output=True, check=True)
+    body = pixels(ART / "blur" / src.name, 48)
+    for y, row in enumerate(body):
+        t = y / (len(body) - 1)
+        white, cover = .14 * (1 - t), .14 * (1 - t) + .32 * t   # the gradient the other browsers draw
+        body[y] = [tuple(round(255 * white + c * (1 - cover)) for c in p) for p in row]
+    raw = b"".join(b"\0" + bytes(c for p in row for c in p) for row in body)
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rim.with_suffix(".png").write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 48, len(body), 8, 2, 0, 0, 0))
+                                        + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+    px = pixels(src, 16)
+    w, h = len(px[0]), len(px)
     def mean(pts):
         return "#%02x%02x%02x" % tuple(round(sum(p[c] for p in pts) / len(pts)) for c in range(3))
     return mean([px[y][x] for y in range(h) for x in range(w) if x in (0, w - 1) or y in (0, h - 1)])
@@ -118,9 +145,9 @@ def slab(n, back, front):
         t = math.radians(deg)
         x = max(0.0, (abs(deg) - FADE_END) / (90 - FADE_END))
         alpha = x * x * (3 - 2 * x)  # smoothstep
-        cls = "layer" + (" lit" if alpha > 0.004 else "") + (" rear" if deg < 0 else "")
+        cls = "layer" + (" lit" if alpha > 0.004 else "") + (" rear" if deg < 0 else "") 
         style = f"--z:{math.sin(t) / 2:.4f};--k:{1 - math.cos(t):.4f}" + (f";--a:{alpha:.3f}" if alpha > 0.004 else "")
-        (rear if deg < 0 else fore).append(f'<span class="{cls}" style="{style}"></span>')
+        (rear if deg < 0 else fore).append(f'<span class="{cls}" style="{style}"><i></i></span>')
     return "".join(rear[::-1]) + back + "".join(fore) + front
 
 
@@ -142,7 +169,7 @@ def card(rank, artist, album, key, song, eager=False):
            f'loading="{"eager" if eager else "lazy"}" decoding="async"></span>')
     return f"""
       <li class="entry">
-        <button class="cover" style="--art: url('{art}'); --blur: url('art/blur/{key}.jpg'); --tint: {edge}" aria-label="Spin {t} by {a}">
+        <button class="cover" style="--art: url('{art}'); --blur: url('art/blur/{key}.jpg'); --rim: url('art/rim/{key}.jpg'); --shade: url('art/rim/{key}.png'); --tint: {edge}" aria-label="Spin {t} by {a}">
           <span class="scene">
             <span class="slab">{slab(39, '<span class="face back"><span class="art"></span></span>', img)}</span>
             <span class="reflect" aria-hidden="true">
@@ -417,6 +444,8 @@ page = f"""<!doctype html>
   // Phones: every sheet of every slab is its own GPU layer, and at one album per row that is
   // more memory than mobile Safari allows. So on small screens (see the CSS) a cover is only
   // built in full 3D while it is on screen or next in line; the rest keep just their flat front face.
+  // Chrome-family browsers get a lighter build of the slabs (see style.css)
+  if (navigator.userAgentData) document.documentElement.classList.add('chromium');
   const live = new IntersectionObserver(entries => {{
     for (const e of entries) e.target.classList.toggle('live', e.isIntersecting);
   }}, {{ rootMargin: '75% 0px 75% 0px' }});   // reaches the album above and below, so each is built before it scrolls in

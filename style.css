@@ -343,6 +343,47 @@ dialog .caption {
   .list { --cols: 2; }
 }
 /* Phones: one album per row, and scrolling settles on one album at a time */
+/* Chrome (and the browsers built on it) allows a page a fixed budget of graphics memory, far
+   less than Safari or Firefox use. Drawn the ordinary way, every sheet of every slab is a
+   full-size image there, and a screenful of slabs overran the budget: Chrome then drops whole
+   frames (the page flickers as you scroll or move the mouse) and swaps covers for blurry
+   stand-ins. But Chrome stores a layer that is nothing except one square picture at that
+   picture's own size, however large it is drawn. So in those browsers only (html.chromium,
+   set by the script) a sheet draws nothing itself and just rounds off the corners of two
+   such pictures inside it:
+   - <i>, the blurred backdrop with the sheets' shading baked in (--shade, 48px);
+   - ::before, the artwork that fades out over the rim, from a small copy (--rim).
+   A whole slab then costs about a tenth of what it did, and looks the same. A slab's body is
+   also built only for covers on or near the screen (.live); the rest are just a face. */
+.layer > i { display: none; }
+html.chromium .cover:not(.live) .layer,
+html.chromium .cover:not(.live) .back,
+html.chromium .cover:not(.live) .reflect { display: none; }
+html.chromium .layer { background: none; will-change: transform; }
+html.chromium .layer > i {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: -1;                      /* under the artwork, which is written before it */
+  background: var(--shade) 0 0 / 100% 100% no-repeat;
+  will-change: transform;
+}
+html.chromium .lit::before { background-image: var(--rim); will-change: transform; }
+/* The hover sheen, likewise: a gradient that slides by changing its background position has
+   to be redrawn on all 40 layers every frame, which alone overran the budget. Here it is a
+   picture of the band (art/sheen.png) three slabs wide that is slid across instead. */
+html.chromium .cover:hover .scene > .slab > .front::after,
+html.chromium .cover:hover .scene > .slab > .layer::after {
+  width: calc(3 * var(--s));
+  background: url(art/sheen.png) 0 0 / 100% 100% no-repeat;
+  will-change: transform;
+  animation-name: sheen-slide;
+}
+@keyframes sheen-slide {
+  from { transform: translateX(calc(-2 * var(--s))) skewX(-15deg); }
+  to   { transform: translateX(0) skewX(-15deg); }
+}
+
 @media (max-width: 560px) {
   html { scroll-snap-type: y mandatory; overflow-x: hidden; }
   /* vertical scrolling only: nothing may widen the page (tilted slabs and the reflections'
