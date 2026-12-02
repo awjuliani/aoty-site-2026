@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Builds index.html from arthur_aoty_2026.csv. Run: python3 build.py
+"""Builds index.html from the album list (the one .csv file in this folder). Run: python3 build.py
+
+  python3 build.py --fetch   first look up missing artwork and Apple Music links, then build
+  python3 build.py --tidy    first delete artwork and links for albums no longer in the list, then build
+  python3 build.py --keys    just list each album's <key>
+
+To make the list your own, change NAME and YEAR below and edit the CSV (see README.md).
 
 The CSV is the only place the order lives: an album's rank is its row position, so to
 reorder the list you just move rows. Artwork and links are stored per album, not per rank:
@@ -9,6 +15,7 @@ reorder the list you just move rows. Artwork and links are stored per album, not
   art/blur/<key>.jpg   tiny blurred backdrop, regenerated on every build
   art/rim/<key>.jpg    small copy of the art, and <key>.png the shaded backdrop: Chrome's rim
                        sheets are built from these two (made automatically)
+  sheen.png            the highlight Chrome slides across a cover on hover (shared by every album)
   links.json           {"<key>": {"apple": ..., "spotify": ...}}; an album without links just omits them
 
 <key> comes from the artist and album text (see key_for); `python3 build.py --keys` lists them.
@@ -19,16 +26,23 @@ import html
 import json
 import math
 import re
+import shutil
 import struct
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.parse
+import urllib.request
 import zlib
 from pathlib import Path
 
+NAME = "Arthur"   # whose list this is: shown above the title as "Arthur's"
+YEAR = "2026"
+STORE = "us"      # which country's Apple Music --fetch searches and links to
+
 ROOT = Path(__file__).parent
 ART = ROOT / "art"
-YEAR = "2026"
 FADE_END = 30  # degrees round the rim (90 = flat face, 0 = widest point) where the art has fully faded
 RIM = 320       # size of the small art copy Chrome uses on the rim sheets
 FIXES = {"Prarie": "Prairie"}  # spelling corrections applied to the CSV text
@@ -46,7 +60,10 @@ def key_for(artist, album):
 def read_albums():
     """Albums in list order. Rank is simply the row's position under the `artist,album` header,
     so reordering the list means moving rows in the CSV and nothing else."""
-    rows = [[" ".join(cell.split()) for cell in row] for row in csv.reader(open(ROOT / "arthur_aoty_2026.csv", encoding="utf-8"))]
+    found = sorted(ROOT.glob("*.csv"))
+    if len(found) != 1:
+        sys.exit(f"build stopped: expected exactly one .csv file (the album list) next to build.py, found {len(found)}")
+    rows = [[" ".join(cell.split()) for cell in row] for row in csv.reader(open(found[0], encoding="utf-8"))]
     header = next((i for i, row in enumerate(rows) if [c.lower() for c in row[:2]] == ["artist", "album"]), None)  # a `song` column may follow
     if header is None:
         sys.exit("build stopped: the CSV needs a header row reading  artist,album  above the list")
@@ -70,16 +87,88 @@ if "--keys" in sys.argv:
         print(f"{rank:>2}  {key}   ({artist} / {album})")
     sys.exit()
 
+LINKS_FILE = ROOT / "links.json"
+LINKS = json.loads(LINKS_FILE.read_text()) if LINKS_FILE.exists() else {}
+(ART / "full").mkdir(parents=True, exist_ok=True)
+
+
+def save_links():
+    LINKS_FILE.write_text(json.dumps(LINKS, indent=1) + "\n")
+
+
+def apple(path, **query):
+    """One request to Apple's public catalogue search; returns its list of results."""
+    time.sleep(3)   # Apple allows roughly twenty lookups a minute
+    with urllib.request.urlopen(f"https://itunes.apple.com/{path}?{urllib.parse.urlencode({**query, 'country': STORE})}", timeout=30) as reply:
+        return json.load(reply)["results"]
+
+
+def fetch():
+    """Looks each album up in Apple's catalogue and saves the cover and the Apple Music link
+    for any that lack one. Nothing already there is replaced. It finds the artist by exact
+    name and then the album among that artist's records, so a match is only accepted when
+    both names agree; anything less certain is listed for you to do by hand."""
+    plain = lambda text: re.sub(r"[\W_]+", "", text.casefold())
+    for _, artist, album, key, _ in albums:
+        cover = ART / "full" / f"{key}.jpg"
+        if cover.exists() and LINKS.get(key, {}).get("apple"):
+            continue
+        try:
+            artists = [r for r in apple("search", term=artist, entity="musicArtist", limit=25) if plain(r.get("artistName", "")) == plain(artist)]
+            records = [r for found in artists[:3] for r in apple("lookup", id=found["artistId"], entity="album", limit=200)
+                       if r.get("wrapperType") == "collection"]
+            exact = [r for r in records if plain(r["collectionName"]) == plain(album)]
+            # the same title with an edition after it: "Title (Deluxe)", "Title - EP"
+            loose = [r for r in records if re.match(re.escape(album.casefold()) + r"\s*[(\[-]", r["collectionName"].casefold())]
+            hit = exact[0] if exact else loose[0] if len(loose) == 1 else None
+            if not hit:
+                print(f"  ?  {artist} / {album}: no confident match. Save the cover as art/full/{key}.jpg yourself.")
+                for r in loose[:3]:
+                    print(f"       possibly: {r['collectionName']}  {r['collectionViewUrl'].split('?')[0]}")
+                continue
+            if not cover.exists():
+                with urllib.request.urlopen(hit["artworkUrl100"].replace("100x100bb", "2000x2000bb"), timeout=60) as reply:
+                    cover.write_bytes(reply.read())
+        except Exception as problem:
+            print(f"  ?  {artist} / {album}: the lookup failed ({problem})")
+            continue
+        page = hit["collectionViewUrl"].split("?")[0]
+        LINKS.setdefault(key, {}).setdefault("apple", page)
+        save_links()
+        print(f"  ok {artist} / {album}  ->  {hit['artistName']} / {hit['collectionName']} ({hit.get('releaseDate', '')[:4]})  {page}")
+    print("Check each match above is the right record before publishing.")
+
+
+def tidy():
+    """Deletes artwork and links belonging to albums that are no longer in the list."""
+    keep = {key for _, _, _, key, _ in albums}
+    for folder in (ART, ART / "full", ART / "blur", ART / "rim"):
+        for file in sorted(folder.glob("*.*")):
+            if file.is_file() and file.stem not in keep:
+                print(f"removed {file.relative_to(ROOT)}")
+                file.unlink()
+    for key in [k for k in LINKS if k not in keep]:
+        print(f"removed the links for {key}")
+        del LINKS[key]
+    save_links()
+
+
+if "--tidy" in sys.argv:
+    tidy()
+if "--fetch" in sys.argv:
+    fetch()
+
 missing = [(artist, album, key) for _, artist, album, key, _ in albums if not (ART / "full" / f"{key}.jpg").exists()]
 if missing:
     for artist, album, key in missing:
         print(f"missing artwork for {artist} / {album}: save the cover as art/full/{key}.jpg")
-    sys.exit("build stopped: add the artwork above and run again")
+    sys.exit("build stopped: add the artwork above (python3 build.py --fetch can find most covers) and run again")
+if not shutil.which("sips"):
+    sys.exit("build stopped: this needs sips, the image tool built into macOS, so it has to run on a Mac")
 
 # The stylesheet's address changes whenever its contents do, so a browser can never pair a
 # fresh page with a stale cached stylesheet (the script and the styles must match).
 STYLE_VERSION = hashlib.sha1((ROOT / "style.css").read_bytes()).hexdigest()[:10]
-LINKS = json.loads((ROOT / "links.json").read_text()) if (ROOT / "links.json").exists() else {}
 (ART / "blur").mkdir(exist_ok=True)
 for old in (ART / "blur").glob("*.jpg"):
     old.unlink()
@@ -199,8 +288,8 @@ page = f"""<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Arthur's Albums of the Year {YEAR}</title>
-<meta name="description" content="Arthur's {len(albums)} favorite albums of {YEAR}.">
+<title>{html.escape(NAME)}'s Albums of the Year {YEAR}</title>
+<meta name="description" content="{html.escape(NAME)}'s {len(albums)} favorite albums of {YEAR}.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -214,7 +303,7 @@ page = f"""<!doctype html>
   <div class="track">
   <button class="theme" type="button" aria-label="Switch between light and dark mode"></button>
   <header class="masthead">
-    <p class="kicker">Arthur&rsquo;s</p>
+    <p class="kicker">{html.escape(NAME)}&rsquo;s</p>
     <h1>Albums of the Year</h1>
     <p class="year"><span>{YEAR}</span></p>
     <p class="tip"><span class="mouse">Click</span><span class="finger">Tap</span> a cover to spin it</p>

@@ -371,11 +371,11 @@ html.chromium .layer > i {
 html.chromium .lit::before { background-image: var(--rim); will-change: transform; }
 /* The hover sheen, likewise: a gradient that slides by changing its background position has
    to be redrawn on all 40 layers every frame, which alone overran the budget. Here it is a
-   picture of the band (art/sheen.png) three slabs wide that is slid across instead. */
+   picture of the band (sheen.png) three slabs wide that is slid across instead. */
 html.chromium .cover:hover .scene > .slab > .front::after,
 html.chromium .cover:hover .scene > .slab > .layer::after {
   width: calc(3 * var(--s));
-  background: url(art/sheen.png) 0 0 / 100% 100% no-repeat;
+  background: url(sheen.png) 0 0 / 100% 100% no-repeat;
   will-change: transform;
   animation-name: sheen-slide;
 }
