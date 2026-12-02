@@ -57,6 +57,18 @@ h1 {
   gap: 1.2em;
 }
 .year::before, .year::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
+/* One quiet line on how to play, for everything but the phone pager (which has its own
+   opening screen). It says "tap" where there is no mouse. */
+.tip {
+  margin-top: 1.6em;
+  font: 0.62rem var(--sans);
+  text-transform: uppercase;
+  letter-spacing: 0.22em;
+  color: var(--muted);
+  opacity: .75;
+}
+.tip .finger, html.pager .tip { display: none; }
+@media (hover: none) { .tip .mouse { display: none; } .tip .finger { display: inline; } }
 
 /* Lists */
 .list {

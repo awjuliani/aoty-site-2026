@@ -190,6 +190,7 @@ page = f"""<!doctype html>
     <p class="kicker">Arthur&rsquo;s</p>
     <h1>Albums of the Year</h1>
     <p class="year"><span>{YEAR}</span></p>
+    <p class="tip"><span class="mouse">Click</span><span class="finger">Tap</span> a cover to spin it</p>
     <!-- phones only: the opening screen's controls and a line on how to get around -->
     <div class="intro">
       <ul class="hints">
