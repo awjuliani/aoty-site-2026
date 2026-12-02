@@ -150,6 +150,43 @@ h1 {
 }
 .lit::before { opacity: var(--a); }
 .rear::before { transform: scaleX(-1); }   /* seen from behind, so it matches the back face */
+/* Idle: every cover drifts up and down several pixels on its own, each on a slightly different
+   beat so the grid never moves in unison. It animates `translate`, which stacks with the
+   pose (`transform`) and the spin (`rotate`); the mirrored copy sinks as the slab rises. */
+@media (prefers-reduced-motion: no-preference) {
+  .slab { animation: float 4s ease-in-out infinite alternate; }
+  .entry:nth-child(3n+2) .slab { animation-duration: 4.6s; animation-delay: -1.5s; }
+  .entry:nth-child(3n) .slab   { animation-duration: 3.6s; animation-delay: -2.6s; }
+  .entry:nth-child(even) .slab { animation-delay: -3.3s; }
+}
+@keyframes float {
+  from { translate: 0 0; }
+  to   { translate: 0 -2.6cqw; }
+}
+
+/* Hover: a faint band of light glides once across the whole slab, like a crystal turning in
+   the light. Every sheet carries the same band, mapped to the slab's full outline just as the
+   artwork is, so it runs unbroken from the rim across the face and off the far rim. The
+   bands only exist while hovered. Pointer devices only; the reflection is left alone. */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .cover:hover .scene > .slab > .front::after,
+  .cover:hover .scene > .slab > .layer::after {
+    content: "";
+    position: absolute;
+    left: calc(-1 * var(--e) * var(--k));
+    top: calc(-1 * var(--e) * var(--k));
+    width: var(--s);
+    height: var(--s);
+    background: linear-gradient(105deg, transparent 38%, rgb(255 255 255 / .08) 50%, transparent 62%) no-repeat;
+    background-size: 300% 100%;
+    pointer-events: none;
+    animation: sheen 1.2s cubic-bezier(.3,.2,.2,1) .08s both;
+  }
+}
+@keyframes sheen {
+  from { background-position: 100% 0; }
+  to   { background-position: 0% 0; }
+}
 /* The reflection's box is padded on every side: its mask clips anything outside the box,
    and the mirrored slab swings past its own square while it spins. */
 .reflect {
